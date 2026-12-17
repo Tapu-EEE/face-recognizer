@@ -46,11 +46,17 @@ section{display:none}section.on{display:block}
 .res b{font-family:"Space Grotesk","Hind Siliguri",sans-serif}
 .tag{font-size:13px;padding:2px 10px;border-radius:99px;background:var(--mist);color:var(--mute)}
 .tag.ok{background:var(--g);color:#fff}.tag.no{background:var(--red);color:#fff}
+.live{position:absolute;top:10px;left:10px;background:var(--red);color:#fff;font:700 13px "Space Grotesk";padding:3px 10px;border-radius:99px}
+.btn.stop{background:var(--red);color:#fff}
 </style>
 <section id="t-rec" class="on">
-  <div class="stage"><canvas id="cv"></canvas><p id="hint">ছবি তুলুন বা গ্যালারি থেকে বেছে নিন — ছবিতে কে কে আছে দেখাবে</p></div>
+  <div class="stage"><canvas id="cv"></canvas><p id="hint">লাইভ ক্যামেরা চালু করুন, অথবা ছবি তুলুন / গ্যালারি থেকে বেছে নিন</p><span class="live" id="liveTag" hidden>● LIVE</span></div>
   <div class="row">
-    <label class="btn pri">📷 ছবি তুলুন<input id="camIn" type="file" accept="image/*" capture="user"></label>
+    <button class="btn pri" id="liveBtn">🎥 লাইভ ক্যামেরা</button>
+    <button class="btn sec" id="flipBtn" hidden>🔄 ক্যামেরা ঘোরান</button>
+  </div>
+  <div class="row">
+    <label class="btn sec">📷 ছবি তুলুন<input id="camIn" type="file" accept="image/*" capture="user"></label>
     <label class="btn sec">🖼 গ্যালারি<input id="galIn" type="file" accept="image/*"></label>
   </div>
   <ul class="res" id="res"></ul>
@@ -68,8 +74,12 @@ section{display:none}section.on{display:block}
   <h2 style="font-size:26px">নতুন মানুষ যোগ করুন</h2>
   <p class="mute">নাম লিখে ৩–৫টা ছবি দিন। প্রতিটা ছবিতে শুধু একজনের মুখ থাকবে। একটু ভিন্ন ভিন্ন কোণ থেকে তুললে ভালো চেনে।</p>
   <label class="field">নাম<input id="nm" type="text" placeholder="যেমন: Tapu" autocomplete="off" maxlength="30"></label>
+  <div class="stage" id="regStage" hidden><canvas id="regCv"></canvas><span class="live">● LIVE</span></div>
   <div class="row">
-    <label class="btn pri">📷 ছবি তুলুন<input id="regCam" type="file" accept="image/*" capture="user"></label>
+    <button class="btn pri" id="regLiveBtn">🎥 লাইভ থেকে ৫টা ছবি</button>
+  </div>
+  <div class="row">
+    <label class="btn sec">📷 ছবি তুলুন<input id="regCam" type="file" accept="image/*" capture="user"></label>
     <label class="btn sec">🖼 গ্যালারি<input id="regGal" type="file" accept="image/*" multiple></label>
   </div>
   <div class="thumbs" id="thumbs"></div>
@@ -159,6 +169,7 @@ function toast(m){ const t = $('toast'); t.textContent = m; t.classList.add('on'
 
 // ---------- tabs ----------
 document.querySelectorAll('nav button').forEach(b => b.onclick = () => {
+  stopLive();
   document.querySelectorAll('nav button').forEach(x => x.classList.toggle('on', x === b));
   document.querySelectorAll('section').forEach(s => s.classList.toggle('on', s.id === 't-' + b.dataset.t));
   scrollTo(0, 0);
@@ -249,14 +260,17 @@ async function addRegPhotos(files){
     try {
       const c = await fileToCanvas(file), f = await analyse(c);
       if (f.length !== 1) { $('regMsg').textContent = f.length ? `এই ছবিতে ${f.length}টা মুখ — একজনের ছবি দিন` : 'এই ছবিতে মুখ পাওয়া যায়নি'; continue }
-      const b = f[0].detection.box, t = document.createElement('canvas'), side = Math.max(b.width, b.height) * 1.3;
-      t.width = t.height = 120;
-      t.getContext('2d').drawImage(c, b.x + b.width / 2 - side / 2, b.y + b.height / 2 - side / 2, side, side, 0, 0, 120, 120);
-      regFaces.push({d: Array.from(f[0].descriptor, v => +v.toFixed(5)), th: t.toDataURL('image/jpeg', .7)});
+      pushRegFace(c, f[0]);
       $('regMsg').textContent = '';
     } catch(e) { $('regMsg').textContent = 'ছবিটা পড়া গেল না' }
   }
   drawThumbs();
+}
+function pushRegFace(src, face){
+  const b = face.detection.box, t = document.createElement('canvas'), side = Math.max(b.width, b.height) * 1.3;
+  t.width = t.height = 120;
+  t.getContext('2d').drawImage(src, b.x + b.width / 2 - side / 2, b.y + b.height / 2 - side / 2, side, side, 0, 0, 120, 120);
+  regFaces.push({d: Array.from(face.descriptor, v => +v.toFixed(5)), th: t.toDataURL('image/jpeg', .7)});
 }
 function drawThumbs(){
   $('thumbs').innerHTML = Array.from({length: 5}, (_, i) => regFaces[i] ? `<div class="f" style="background-image:url(${regFaces[i].th})"></div>` : `<div>${i + 1}</div>`).join('');
@@ -332,6 +346,130 @@ $('attClr').onclick = e => {
   attArm = false; e.target.textContent = 'আজকেরটা মুছুন';
   const d = today(); att = att.filter(r => r.d !== d); save(K.a, att); renderAtt(); toast('আজকের হাজিরা মুছে ফেলা হলো');
 };
+
+// ---------- live camera ----------
+const cam = {stream: null, mode: null, facing: 'user', faces: [], busy: false, lastCap: 0, raf: 0};
+const vid = document.createElement('video');
+vid.muted = true; vid.playsInline = true; vid.setAttribute('playsinline', '');
+const grab = document.createElement('canvas');
+
+async function startLive(mode){
+  if (!ready) return toast('মডেল এখনো লোড হচ্ছে…');
+  if (!navigator.mediaDevices?.getUserMedia) return toast('এই ব্রাউজারে লাইভ ক্যামেরা চলে না');
+  stopLive();
+  try {
+    cam.stream = await navigator.mediaDevices.getUserMedia({video: {facingMode: cam.facing, width: {ideal: 640}, height: {ideal: 480}}, audio: false});
+  } catch(e) {
+    toast(e.name === 'NotAllowedError' ? 'ক্যামেরার অনুমতি দেওয়া হয়নি — ব্রাউজারের সেটিং থেকে Allow করুন' : 'ক্যামেরা খোলা গেল না — tapu-eee.github.io লিংক থেকে খুলুন');
+    return;
+  }
+  vid.srcObject = cam.stream; await vid.play();
+  cam.mode = mode; cam.faces = []; cam.lastCap = performance.now();
+  if (mode === 'rec') {
+    $('hint').textContent = ''; $('liveTag').hidden = false; $('flipBtn').hidden = false;
+    $('liveBtn').textContent = '⏹ লাইভ বন্ধ করুন'; $('liveBtn').classList.add('stop');
+  } else {
+    $('regStage').hidden = false;
+    $('regLiveBtn').textContent = '⏹ বন্ধ করুন'; $('regLiveBtn').classList.add('stop');
+    $('regMsg').textContent = 'ক্যামেরার দিকে তাকান, মাথা একটু একটু ঘোরান…';
+  }
+  render(); detectLoop();
+}
+function stopLive(){
+  if (!cam.stream) return;
+  cam.stream.getTracks().forEach(t => t.stop());
+  cam.stream = null; cancelAnimationFrame(cam.raf);
+  const was = cam.mode; cam.mode = null; cam.faces = [];
+  if (was === 'rec') {
+    $('liveTag').hidden = true; $('flipBtn').hidden = true;
+    $('liveBtn').textContent = '🎥 লাইভ ক্যামেরা'; $('liveBtn').classList.remove('stop');
+    $('hint').textContent = 'লাইভ বন্ধ। আবার চালু করতে 🎥 চাপুন';
+  } else if (was === 'reg') {
+    $('regStage').hidden = true;
+    $('regLiveBtn').textContent = '🎥 লাইভ থেকে ৫টা ছবি'; $('regLiveBtn').classList.remove('stop');
+  }
+}
+// draws video + latest boxes every frame (detection runs separately)
+function render(){
+  if (!cam.stream) return;
+  const cv = $(cam.mode === 'rec' ? 'cv' : 'regCv'), w = vid.videoWidth, h = vid.videoHeight;
+  if (w) {
+    if (cv.width !== w) { cv.width = w; cv.height = h }
+    const g = cv.getContext('2d'), mir = cam.facing === 'user';
+    g.save(); if (mir) { g.translate(w, 0); g.scale(-1, 1) } g.drawImage(vid, 0, 0, w, h); g.restore();
+    const lw = Math.max(3, w / 200), fs = Math.max(16, w / 26);
+    for (const f of cam.faces) {
+      const b = f.box, x = mir ? w - b.x - b.width : b.x;
+      g.lineWidth = lw; g.strokeStyle = f.col; g.strokeRect(x, b.y, b.width, b.height);
+      if (f.label) {
+        g.font = `600 ${fs}px "Hind Siliguri","Space Grotesk",sans-serif`;
+        const tw = g.measureText(f.label).width + 12, ly = b.y > fs + 10 ? b.y - fs - 10 : b.y + b.height;
+        g.fillStyle = f.col; g.fillRect(x - lw / 2, ly, tw, fs + 10);
+        g.fillStyle = '#fff'; g.fillText(f.label, x + 6, ly + fs);
+      }
+    }
+    if (cam.mode === 'reg') {
+      g.font = `700 ${fs}px "Space Grotesk",sans-serif`; g.fillStyle = '#ffd400';
+      g.textAlign = 'right'; g.fillText(`${regFaces.length}/5`, w - 12, fs + 8); g.textAlign = 'left';
+    }
+  }
+  cam.raf = requestAnimationFrame(render);
+}
+async function detectLoop(){
+  while (cam.stream) {
+    if (!vid.videoWidth) { await new Promise(r => setTimeout(r, 100)); continue }
+    grab.width = vid.videoWidth; grab.height = vid.videoHeight;
+    grab.getContext('2d').drawImage(vid, 0, 0);
+    let found = [];
+    try {
+      for (const size of [416, 608]) {
+        found = await faceapi.detectAllFaces(grab, opts(size)).withFaceLandmarks().withFaceDescriptors();
+        if (found.length) break;
+      }
+    } catch(e) { console.error(e) }
+    if (!cam.stream) break;
+    if (cam.mode === 'rec') liveRecognize(found); else liveRegister(found);
+    await new Promise(r => setTimeout(r, 30));
+  }
+}
+let lastSeen = '';
+function liveRecognize(found){
+  const out = [];
+  cam.faces = found.map(f => {
+    const m = matcher ? matcher.findBestMatch(f.descriptor) : {label: 'unknown', distance: 1};
+    const known = m.label !== 'unknown', name = known ? m.label : 'অচেনা';
+    const score = Math.max(0, Math.round((1 - m.distance) * 100));
+    const fresh = known && mark(name);
+    if (fresh) toast(`✓ হাজিরা: ${name}`);
+    out.push({name, known, score});
+    return {box: f.detection.box, col: known ? '#00a862' : '#e5484d', label: known ? `${name} ${score}%` : name};
+  });
+  const key = out.map(o => o.name).sort().join('|');
+  if (key !== lastSeen) {
+    lastSeen = key;
+    $('res').innerHTML = out.map(o => `<li><b>${esc(o.name)}</b><span class="tag ${o.known ? 'ok' : 'no'}">${o.known ? (att.some(r => r.n === o.name && r.d === today()) ? 'উপস্থিত ✓' : 'মিল ' + o.score + '%') : 'রেজিস্টার নেই'}</span></li>`).join('');
+  }
+}
+function liveRegister(found){
+  const one = found.length === 1;
+  cam.faces = found.map(f => ({box: f.detection.box, col: one ? '#00a862' : '#ffd400', label: one ? '' : 'একজন'}));
+  if (!found.length) $('regMsg').textContent = 'মুখ দেখা যাচ্ছে না';
+  else if (!one) $('regMsg').textContent = 'ফ্রেমে শুধু একজন থাকুন';
+  else if (performance.now() - cam.lastCap > 1000) {
+    pushRegFace(grab, found[0]); cam.lastCap = performance.now(); drawThumbs();
+    $('regMsg').textContent = `ছবি নেওয়া হলো ${regFaces.length}/5 — মাথা একটু ঘোরান`;
+    if (regFaces.length >= 5) { stopLive(); $('regMsg').textContent = '৫টা ছবি হয়েছে ✓ এখন নাম লিখে "সেভ করুন" চাপুন' }
+  }
+}
+$('liveBtn').onclick = () => cam.mode === 'rec' ? stopLive() : startLive('rec');
+$('flipBtn').onclick = () => { cam.facing = cam.facing === 'user' ? 'environment' : 'user'; startLive('rec') };
+$('regLiveBtn').onclick = () => {
+  if (cam.mode === 'reg') return stopLive();
+  if (regFaces.length >= 5) return toast('৫টা ছবি হয়ে গেছে — আগে সেভ করুন বা মুছুন');
+  startLive('reg');
+};
+document.addEventListener('visibilitychange', () => { if (document.hidden) stopLive() });
+$('camIn').addEventListener('click', stopLive); $('galIn').addEventListener('click', stopLive);
 
 renderPeople(); renderAtt(); drawThumbs();
 if (window.faceapi) init(); else $('st').textContent = 'লাইব্রেরি লোড হয়নি';
