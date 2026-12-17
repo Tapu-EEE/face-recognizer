@@ -11,6 +11,7 @@
 :root{color-scheme:light dark;--bg:light-dark(#ffffff,#07130d);--ink:light-dark(#0b0b10,#eef7f1);--mute:light-dark(#5b6470,#9fb3a7);--g:#00a862;--mist:light-dark(#eafaf2,#0e2419);--line:light-dark(#dfe7e2,#1d3a2b);--red:#e5484d}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Hind Siliguri","Space Grotesk",system-ui,sans-serif;overflow-x:clip;padding-bottom:84px}
 h1,h2{font-family:"Space Grotesk","Hind Siliguri",sans-serif;font-weight:700;line-height:1.1;margin:0}
 button,input{font:inherit}
@@ -147,6 +148,27 @@ nav button.on{color:var(--g)}
   <button data-t="ppl"><span>☰</span>মানুষ</button>
   <button data-t="att"><span>✓</span>হাজিরা</button>
 </nav>
+<style>
+/* laptop / desktop layout */
+@media (min-width:900px){
+  body{display:flex;flex-direction:column;min-height:100vh;padding-bottom:0}
+  header{order:0}nav{order:1}main{order:2}
+  header .w{max-width:1100px}
+  header h1{font-size:34px}
+  nav{position:sticky;top:0;z-index:5;border-top:0;border-bottom:1px solid var(--line);justify-content:flex-start;gap:4px;padding:0 max(16px,calc((100% - 1100px)/2))}
+  nav button{flex:none;flex-direction:row;gap:8px;min-height:54px;font-size:16px;padding:0 20px;border-radius:0;border-bottom:3px solid transparent}
+  nav button span{font-size:18px}
+  nav button.on{border-bottom-color:var(--g)}
+  main{max-width:1100px;width:100%;padding:24px 16px}
+  #t-rec.on{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(0,1fr);column-gap:28px;align-items:start}
+  #t-rec .stage{grid-row:1 / span 4}
+  #t-rec>*:not(.stage){grid-column:2}
+  #t-rec .row{margin:0 0 12px}
+  #t-reg,#t-ppl,#t-att{max-width:720px}
+  #regStage,#t-reg .thumbs{max-width:480px}
+  #toast{bottom:28px}
+}
+</style>
 <div id="toast"></div>
 
 <script src="face-api.js"></script>
