@@ -1,0 +1,342 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Face Recognizer</title>
+<meta name="claude:search" content="A mobile face recognition app that runs in the browser. You register people from photos taken with the phone camera or picked from the gallery, then take a photo to see who is in it, with green boxes for known faces and red for unknown ones. It keeps a daily attendance log and a people list, styled as a clean green-and-white phone app with a bottom tab bar.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;600&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#07130d);--ink:light-dark(#0b0b10,#eef7f1);--mute:light-dark(#5b6470,#9fb3a7);--g:#00a862;--mist:light-dark(#eafaf2,#0e2419);--line:light-dark(#dfe7e2,#1d3a2b);--red:#e5484d}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Hind Siliguri","Space Grotesk",system-ui,sans-serif;overflow-x:clip;padding-bottom:84px}
+h1,h2{font-family:"Space Grotesk","Hind Siliguri",sans-serif;font-weight:700;line-height:1.1;margin:0}
+button,input{font:inherit}
+button{min-height:44px;border-radius:12px;border:0;padding:0 16px;font-weight:600;cursor:pointer}
+button:focus-visible,input:focus-visible,label.btn:focus-within{outline:3px solid var(--g);outline-offset:2px}
+.pri{background:var(--g);color:#fff}.sec{background:var(--mist);color:var(--ink)}.dang{background:transparent;color:var(--red);border:1px solid var(--red)}
+.btn{display:flex;align-items:center;justify-content:center;gap:8px;min-height:52px;border-radius:14px;font-weight:600;cursor:pointer;flex:1}
+.btn input{position:absolute;opacity:0;width:1px;height:1px}
+.mute{color:var(--mute);font-size:14px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+header{background:var(--g);color:#fff;padding:18px 16px 16px}
+header .w{max-width:640px;margin:auto;display:flex;align-items:center;justify-content:space-between;gap:12px}
+header h1{font-size:28px}
+#st{font-size:14px;opacity:.95;text-align:end}
+main{max-width:640px;margin:auto;padding:16px}
+section{display:none}section.on{display:block}
+</style>
+<header><div class="w"><h1>Face Recognizer</h1><div id="st">মডেল লোড হচ্ছে…</div></div></header>
+
+<main>
+<style>
+.stage{background:var(--mist);border-radius:18px;overflow:hidden;aspect-ratio:4/3;display:grid;place-items:center;position:relative}
+.stage canvas{width:100%;height:100%;object-fit:contain;display:block}
+.stage p{position:absolute;left:12px;right:12px;bottom:12px;text-align:center;color:var(--mute);margin:0;background:var(--bg);border-radius:12px;padding:8px 12px}.stage p:empty{display:none}
+.row{display:flex;gap:10px;margin:12px 0;flex-wrap:wrap}
+.res{list-style:none;padding:0;margin:8px 0}
+.res li{display:flex;justify-content:space-between;align-items:center;padding:12px 14px;border-bottom:1px solid var(--line);font-size:18px}
+.res b{font-family:"Space Grotesk","Hind Siliguri",sans-serif}
+.tag{font-size:13px;padding:2px 10px;border-radius:99px;background:var(--mist);color:var(--mute)}
+.tag.ok{background:var(--g);color:#fff}.tag.no{background:var(--red);color:#fff}
+</style>
+<section id="t-rec" class="on">
+  <div class="stage"><canvas id="cv"></canvas><p id="hint">ছবি তুলুন বা গ্যালারি থেকে বেছে নিন — ছবিতে কে কে আছে দেখাবে</p></div>
+  <div class="row">
+    <label class="btn pri">📷 ছবি তুলুন<input id="camIn" type="file" accept="image/*" capture="user"></label>
+    <label class="btn sec">🖼 গ্যালারি<input id="galIn" type="file" accept="image/*"></label>
+  </div>
+  <ul class="res" id="res"></ul>
+</section>
+
+<style>
+.field{display:block;margin:6px 0 14px}
+.field input[type=text]{width:100%;min-height:48px;font-size:16px;padding:0 14px;border-radius:12px;border:1px solid var(--line);background:var(--bg);color:var(--ink)}
+.thumbs{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px;margin:12px 0}
+.thumbs div{aspect-ratio:1;border-radius:12px;background:var(--mist) center/cover;display:grid;place-items:center;color:var(--mute);font-family:"Space Grotesk";border:2px solid transparent}
+.thumbs div.f{border-color:var(--g)}
+#regMsg{min-height:24px}
+</style>
+<section id="t-reg">
+  <h2 style="font-size:26px">নতুন মানুষ যোগ করুন</h2>
+  <p class="mute">নাম লিখে ৩–৫টা ছবি দিন। প্রতিটা ছবিতে শুধু একজনের মুখ থাকবে। একটু ভিন্ন ভিন্ন কোণ থেকে তুললে ভালো চেনে।</p>
+  <label class="field">নাম<input id="nm" type="text" placeholder="যেমন: Tapu" autocomplete="off" maxlength="30"></label>
+  <div class="row">
+    <label class="btn pri">📷 ছবি তুলুন<input id="regCam" type="file" accept="image/*" capture="user"></label>
+    <label class="btn sec">🖼 গ্যালারি<input id="regGal" type="file" accept="image/*" multiple></label>
+  </div>
+  <div class="thumbs" id="thumbs"></div>
+  <div id="regMsg" class="mute"></div>
+  <div class="row"><button class="pri" id="saveBtn" style="flex:1" disabled>সেভ করুন</button><button class="sec" id="clrBtn">মুছুন</button></div>
+</section>
+
+<style>
+.list{list-style:none;padding:0;margin:12px 0}
+.list li{display:flex;align-items:center;gap:12px;padding:12px 0;border-bottom:1px solid var(--line)}
+.list .av{width:44px;height:44px;border-radius:50%;background:var(--g);color:#fff;display:grid;place-items:center;font-weight:700;flex:none;font-family:"Space Grotesk","Hind Siliguri"}
+.list .nm{flex:1;font-size:18px;font-weight:600}
+.list button{min-height:40px;padding:0 12px}
+.empty{color:var(--mute);text-align:center;padding:32px 0}
+textarea{width:100%;min-height:110px;border-radius:12px;border:1px solid var(--line);background:var(--bg);color:var(--ink);padding:10px;font:13px/1.4 ui-monospace,monospace}
+details{margin-top:20px;border-top:1px solid var(--line);padding-top:12px}
+summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;align-items:center}
+input[type=range]{width:100%;accent-color:var(--g);height:44px}
+</style>
+<section id="t-ppl">
+  <h2 style="font-size:26px">রেজিস্টার করা মানুষ</h2>
+  <ul class="list" id="ppl"></ul>
+  <h2 style="font-size:20px;margin-top:20px">মিলের কড়াকড়ি</h2>
+  <input id="thr" type="range" min="0.35" max="0.7" step="0.01">
+  <div class="mute" id="thrLbl"></div>
+  <details>
+    <summary>ব্যাকআপ / ইমপোর্ট</summary>
+    <p class="mute">ডেটা শুধু এই ফোনের ব্রাউজারে থাকে। ব্রাউজারের ডেটা মুছলে হারিয়ে যাবে, তাই মাঝে মাঝে কপি করে কোথাও রেখে দিন।</p>
+    <div class="row"><button class="sec" id="expBtn">ব্যাকআপ কপি করুন</button></div>
+    <textarea id="impTx" placeholder="ব্যাকআপ লেখা এখানে পেস্ট করুন"></textarea>
+    <div class="row"><button class="sec" id="impBtn">ইমপোর্ট করুন</button></div>
+  </details>
+</section>
+
+<style>
+.att{width:100%;border-collapse:collapse;margin:12px 0}
+.att th,.att td{text-align:start;padding:10px 6px;border-bottom:1px solid var(--line)}
+.att th{font-size:13px;color:var(--mute);font-weight:600}
+.big{font:700 48px/1 "Space Grotesk";color:var(--g)}
+.seg{display:flex;background:var(--mist);border-radius:12px;padding:4px;gap:4px}
+.seg button{flex:1;background:transparent;color:var(--ink);min-height:40px}
+.seg button.on{background:var(--bg);box-shadow:0 1px 3px #0002}
+</style>
+<section id="t-att">
+  <h2 style="font-size:26px">হাজিরা</h2>
+  <p><span class="big" id="attN">0</span> <span class="mute">জন আজ উপস্থিত</span></p>
+  <div class="seg"><button id="sToday" class="on">আজ</button><button id="sAll">সব দিন</button></div>
+  <table class="att"><thead><tr><th>নাম</th><th>তারিখ</th><th>সময়</th></tr></thead><tbody id="attB"></tbody></table>
+  <div class="row"><button class="sec" id="csvBtn" style="flex:1">CSV কপি করুন</button><button class="dang" id="attClr">আজকেরটা মুছুন</button></div>
+  <p class="mute">কাউকে চেনার সাথে সাথে দিনে একবার নাম ও সময় লেখা হয়।</p>
+</section>
+</main>
+
+<style>
+nav{position:fixed;left:0;right:0;bottom:0;background:var(--bg);border-top:1px solid var(--line);display:flex;padding:6px 6px calc(6px + env(safe-area-inset-bottom))}
+nav button{flex:1;background:transparent;color:var(--mute);display:flex;flex-direction:column;align-items:center;gap:2px;min-height:56px;font-size:13px;padding:4px}
+nav button span{font-size:20px;line-height:1}
+nav button.on{color:var(--g)}
+#toast{position:fixed;left:50%;bottom:92px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:12px;font-size:15px;opacity:0;pointer-events:none;transition:opacity .2s;max-width:90vw;text-align:center}
+#toast.on{opacity:1}
+</style>
+<nav>
+  <button data-t="rec" class="on"><span>◉</span>চিনুন</button>
+  <button data-t="reg"><span>＋</span>রেজিস্টার</button>
+  <button data-t="ppl"><span>☰</span>মানুষ</button>
+  <button data-t="att"><span>✓</span>হাজিরা</button>
+</nav>
+<div id="toast"></div>
+
+<script src="face-api.js"></script>
+<script>
+{
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const K = {p:'fr.people.v1', a:'fr.att.v1', t:'fr.thr.v1'};
+const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d } catch { return d } };
+const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); return true } catch { toast('সেভ করা গেল না (ব্রাউজার স্টোরেজ বন্ধ?)'); return false } };
+
+let people = load(K.p, {});        // {name: [[128 numbers], ...]}
+let att = load(K.a, []);           // [{n, d, t}]
+let thr = load(K.t, 0.55);
+let ready = false, matcher = null, regFaces = [], attAll = false;
+
+const today = () => { const x = new Date(); return x.getFullYear() + '-' + String(x.getMonth()+1).padStart(2,'0') + '-' + String(x.getDate()).padStart(2,'0') };
+let tt;
+function toast(m){ const t = $('toast'); t.textContent = m; t.classList.add('on'); clearTimeout(tt); tt = setTimeout(() => t.classList.remove('on'), 2600) }
+
+// ---------- tabs ----------
+document.querySelectorAll('nav button').forEach(b => b.onclick = () => {
+  document.querySelectorAll('nav button').forEach(x => x.classList.toggle('on', x === b));
+  document.querySelectorAll('section').forEach(s => s.classList.toggle('on', s.id === 't-' + b.dataset.t));
+  scrollTo(0, 0);
+});
+
+// ---------- models ----------
+const opts = size => new faceapi.TinyFaceDetectorOptions({inputSize: size, scoreThreshold: 0.45});
+async function init(){
+  try {
+    const st = $('st');
+    st.textContent = 'মডেল লোড হচ্ছে… ১/৩'; await faceapi.nets.tinyFaceDetector.loadFromUri('.');
+    st.textContent = 'মডেল লোড হচ্ছে… ২/৩'; await faceapi.nets.faceLandmark68Net.loadFromUri('.');
+    st.textContent = 'মডেল লোড হচ্ছে… ৩/৩ (৬ MB)'; await faceapi.nets.faceRecognitionNet.loadFromUri('.');
+    ready = true; rebuild(); status();
+  } catch(e) { $('st').textContent = 'লোড হয়নি — পেজ রিফ্রেশ করুন'; console.error(e) }
+}
+function status(){ if (ready) $('st').textContent = `প্রস্তুত · ${Object.keys(people).length} জন` }
+function rebuild(){
+  const ld = Object.entries(people).filter(([,v]) => v.length).map(([n, v]) => new faceapi.LabeledFaceDescriptors(n, v.map(a => new Float32Array(a))));
+  matcher = ld.length ? new faceapi.FaceMatcher(ld, thr) : null;
+}
+
+// photo file -> canvas, longest side 1024
+function fileToCanvas(file){
+  return new Promise((ok, bad) => {
+    const url = URL.createObjectURL(file), img = new Image();
+    img.onload = () => {
+      const s = Math.min(1, 1024 / Math.max(img.naturalWidth, img.naturalHeight));
+      const c = document.createElement('canvas');
+      c.width = Math.round(img.naturalWidth * s); c.height = Math.round(img.naturalHeight * s);
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(url); ok(c);
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); bad(new Error('img')) };
+    img.src = url;
+  });
+}
+// try a few detector sizes: 512 for normal photos, 320 for close selfies, 704 for small faces
+async function analyse(c){
+  for (const size of [512, 320, 704]){
+    const f = await faceapi.detectAllFaces(c, opts(size)).withFaceLandmarks().withFaceDescriptors();
+    if (f.length) return f;
+  }
+  return [];
+}
+
+// ---------- recognize ----------
+async function recognize(file){
+  if (!file) return;
+  if (!ready) return toast('মডেল এখনো লোড হচ্ছে…');
+  $('hint').textContent = 'খুঁজছি…';
+  try {
+    const src = await fileToCanvas(file);
+    const found = await analyse(src);
+    const cv = $('cv'); cv.width = src.width; cv.height = src.height;
+    const g = cv.getContext('2d'); g.drawImage(src, 0, 0);
+    const lw = Math.max(3, src.width / 200), fs = Math.max(18, src.width / 28);
+    const out = [];
+    for (const f of found){
+      const m = matcher ? matcher.findBestMatch(f.descriptor) : {label: 'unknown', distance: 1};
+      const known = m.label !== 'unknown', name = known ? m.label : 'অচেনা';
+      const score = Math.max(0, Math.round((1 - m.distance) * 100));
+      const b = f.detection.box, col = known ? '#00a862' : '#e5484d';
+      g.lineWidth = lw; g.strokeStyle = col; g.strokeRect(b.x, b.y, b.width, b.height);
+      g.font = `600 ${fs}px "Hind Siliguri","Space Grotesk",sans-serif`;
+      const lab = known ? `${name} ${score}%` : name, tw = g.measureText(lab).width + 12;
+      const ly = b.y > fs + 10 ? b.y - fs - 10 : b.y + b.height;
+      g.fillStyle = col; g.fillRect(b.x - lw/2, ly, tw, fs + 10);
+      g.fillStyle = '#fff'; g.fillText(lab, b.x + 6, ly + fs);
+      let fresh = false;
+      if (known) fresh = mark(name);
+      out.push({name, known, score, fresh});
+    }
+    $('hint').textContent = found.length ? '' : 'কোনো মুখ পাওয়া যায়নি — আলোতে, সামনাসামনি তুলুন';
+    $('res').innerHTML = out.map(o => `<li><b>${esc(o.name)}</b><span class="tag ${o.known ? 'ok' : 'no'}">${o.known ? (o.fresh ? 'হাজিরা ✓ নতুন' : 'মিল ' + o.score + '%') : 'রেজিস্টার নেই'}</span></li>`).join('');
+    if (!matcher && found.length) toast('এখনো কাউকে রেজিস্টার করা হয়নি');
+  } catch(e) { $('hint').textContent = 'ছবিটা পড়া গেল না'; console.error(e) }
+}
+$('camIn').onchange = e => { recognize(e.target.files[0]); e.target.value = '' };
+$('galIn').onchange = e => { recognize(e.target.files[0]); e.target.value = '' };
+
+// ---------- register ----------
+async function addRegPhotos(files){
+  if (!ready) return toast('মডেল এখনো লোড হচ্ছে…');
+  for (const file of files){
+    if (regFaces.length >= 5) { toast('সর্বোচ্চ ৫টা ছবি'); break }
+    $('regMsg').textContent = 'ছবি দেখছি…';
+    try {
+      const c = await fileToCanvas(file), f = await analyse(c);
+      if (f.length !== 1) { $('regMsg').textContent = f.length ? `এই ছবিতে ${f.length}টা মুখ — একজনের ছবি দিন` : 'এই ছবিতে মুখ পাওয়া যায়নি'; continue }
+      const b = f[0].detection.box, t = document.createElement('canvas'), side = Math.max(b.width, b.height) * 1.3;
+      t.width = t.height = 120;
+      t.getContext('2d').drawImage(c, b.x + b.width / 2 - side / 2, b.y + b.height / 2 - side / 2, side, side, 0, 0, 120, 120);
+      regFaces.push({d: Array.from(f[0].descriptor, v => +v.toFixed(5)), th: t.toDataURL('image/jpeg', .7)});
+      $('regMsg').textContent = '';
+    } catch(e) { $('regMsg').textContent = 'ছবিটা পড়া গেল না' }
+  }
+  drawThumbs();
+}
+function drawThumbs(){
+  $('thumbs').innerHTML = Array.from({length: 5}, (_, i) => regFaces[i] ? `<div class="f" style="background-image:url(${regFaces[i].th})"></div>` : `<div>${i + 1}</div>`).join('');
+  $('saveBtn').disabled = !regFaces.length;
+  $('saveBtn').textContent = regFaces.length ? `সেভ করুন (${regFaces.length}টা ছবি)` : 'সেভ করুন';
+}
+$('regCam').onchange = e => { addRegPhotos([...e.target.files]); e.target.value = '' };
+$('regGal').onchange = e => { addRegPhotos([...e.target.files]); e.target.value = '' };
+$('clrBtn').onclick = () => { regFaces = []; $('regMsg').textContent = ''; drawThumbs() };
+$('saveBtn').onclick = () => {
+  const n = $('nm').value.trim();
+  if (!n) { $('nm').focus(); return toast('আগে নাম লিখুন') }
+  const had = people[n]?.length || 0;
+  people[n] = (people[n] || []).concat(regFaces.map(r => r.d));
+  if (!save(K.p, people)) return;
+  toast(had ? `${n}: আরও ${regFaces.length}টা ছবি যোগ হলো` : `${n} রেজিস্টার হলো ✓`);
+  regFaces = []; $('nm').value = ''; drawThumbs(); rebuild(); renderPeople(); status();
+};
+
+// ---------- people ----------
+function renderPeople(){
+  const e = Object.entries(people);
+  $('ppl').innerHTML = e.length ? e.sort((a, b) => a[0].localeCompare(b[0])).map(([n, v]) =>
+    `<li><div class="av">${esc([...n][0].toUpperCase())}</div><div class="nm">${esc(n)}<div class="mute">${v.length}টা ছবি</div></div><button class="sec" data-add="${esc(n)}">＋ ছবি</button><button class="dang" data-del="${esc(n)}">মুছুন</button></li>`).join('')
+    : '<li class="empty">এখনো কেউ নেই — "রেজিস্টার" ট্যাব থেকে যোগ করুন</li>';
+}
+let pendingDel = null;
+$('ppl').onclick = e => {
+  const d = e.target.dataset.del, a = e.target.dataset.add;
+  if (a !== undefined) { $('nm').value = a; document.querySelector('nav [data-t=reg]').click(); return }
+  if (d === undefined) return;
+  if (pendingDel !== d) { pendingDel = d; e.target.textContent = 'নিশ্চিত?'; setTimeout(() => { if (pendingDel === d) { pendingDel = null; renderPeople() } }, 3000); return }
+  delete people[d]; pendingDel = null; save(K.p, people); rebuild(); renderPeople(); status(); toast(`${d} মুছে ফেলা হলো`);
+};
+function thrText(){ $('thrLbl').textContent = `${thr.toFixed(2)} — ${thr < 0.5 ? 'কড়া: ভুল মানুষ কম চিনবে, তবে মাঝে মাঝে আপনাকেও চিনবে না' : thr > 0.6 ? 'ঢিলা: সহজে চিনবে, তবে ভুল মানুষকেও চিনতে পারে' : 'মাঝামাঝি (প্রস্তাবিত)'}` }
+$('thr').value = thr; thrText();
+$('thr').oninput = e => { thr = +e.target.value; thrText(); save(K.t, thr); rebuild() };
+
+async function copy(text, okMsg){
+  try { await navigator.clipboard.writeText(text); toast(okMsg) }
+  catch { $('impTx').value = text; document.querySelector('details').open = true; toast('কপি হয়নি — বক্স থেকে নিজে কপি করুন') }
+}
+$('expBtn').onclick = () => copy(JSON.stringify({v: 1, people, att}), 'ব্যাকআপ কপি হয়েছে');
+$('impBtn').onclick = () => {
+  try {
+    const j = JSON.parse($('impTx').value);
+    if (!j.people || typeof j.people !== 'object') throw 0;
+    for (const [n, v] of Object.entries(j.people)) if (Array.isArray(v)) people[n] = (people[n] || []).concat(v.filter(a => Array.isArray(a) && a.length === 128));
+    if (Array.isArray(j.att)) att = att.concat(j.att.filter(r => r && r.n && r.d && !att.some(x => x.n === r.n && x.d === r.d)));
+    save(K.p, people); save(K.a, att); rebuild(); renderPeople(); renderAtt(); status();
+    $('impTx').value = ''; toast('ইমপোর্ট হয়েছে ✓');
+  } catch { toast('লেখাটা সঠিক ব্যাকআপ না') }
+};
+
+// ---------- attendance ----------
+function mark(n){
+  const d = today();
+  if (att.some(r => r.n === n && r.d === d)) return false;
+  const x = new Date();
+  att.push({n, d, t: x.toTimeString().slice(0, 8)}); save(K.a, att); renderAtt(); return true;
+}
+function renderAtt(){
+  const d = today(), rows = att.filter(r => attAll || r.d === d).slice().reverse();
+  $('attN').textContent = att.filter(r => r.d === d).length;
+  $('attB').innerHTML = rows.length ? rows.map(r => `<tr><td>${esc(r.n)}</td><td>${esc(r.d)}</td><td>${esc(r.t)}</td></tr>`).join('') : '<tr><td colspan="3" class="empty">কোনো এন্ট্রি নেই</td></tr>';
+}
+$('sToday').onclick = () => { attAll = false; $('sToday').classList.add('on'); $('sAll').classList.remove('on'); renderAtt() };
+$('sAll').onclick = () => { attAll = true; $('sAll').classList.add('on'); $('sToday').classList.remove('on'); renderAtt() };
+$('csvBtn').onclick = () => copy('Name,Date,Time\n' + att.map(r => `"${r.n.replace(/"/g, '""')}",${r.d},${r.t}`).join('\n'), 'CSV কপি হয়েছে — Excel/Sheets-এ পেস্ট করুন');
+let attArm = false;
+$('attClr').onclick = e => {
+  if (!attArm) { attArm = true; e.target.textContent = 'নিশ্চিত?'; setTimeout(() => { attArm = false; e.target.textContent = 'আজকেরটা মুছুন' }, 3000); return }
+  attArm = false; e.target.textContent = 'আজকেরটা মুছুন';
+  const d = today(); att = att.filter(r => r.d !== d); save(K.a, att); renderAtt(); toast('আজকের হাজিরা মুছে ফেলা হলো');
+};
+
+renderPeople(); renderAtt(); drawThumbs();
+if (window.faceapi) init(); else $('st').textContent = 'লাইব্রেরি লোড হয়নি';
+}
+</script>
+<script type="module">const h=self.claude?.hot,$=i=>document.getElementById(i),v=e=>/checkbox|radio/.test(e.type)?e.checked:e.value,was={},t={},L=new Promise(r=>addEventListener('DOMContentLoaded',r)).then(()=>document.querySelectorAll('input,textarea,select').forEach(e=>{if(/^[cr]|-o/.test(e.type)||!/[^a-z](file|select-m.*|pass(wd|words?|code|phrase|port)?|pwd|[a-z]*(secret|token)|(api|private)[\W_]*keys?|cc(n.*)?|(credit|debit)?card(n.*)?|cv[vc]|security[\W_]*(code|num.*)|ssn|iban|pin(code)?|t?otp|(account|routing)[\W_]*n(um(ber)?|o)|one-time)[^a-z]/i.test(['',e.type,e.id,e.name,e.autocomplete,e.ariaLabel,e.placeholder,e.labels?.[0]?.textContent,''].join().replace(/[A-Z]+/g,c=>' '+c)))was[e.id]=v(e)}));let n=0;for(const x of['keydown','pointerdown'])addEventListener(x,e=>e.isTrusted&&(n=0),true);addEventListener('input',e=>{t[e.target.id]=1;h?.snapshot(()=>({_:Object.keys(t).filter(i=>i in was&&$(i)).map(i=>[i,was[i],v($(i))]),n:n+1}))},true);h?.ready(async d=>{await L;if((n=d.n|0)<9)d._?.forEach(([i,a,b])=>{const e=$(i),c=e&&v(e);if(e&&was[i]===a&&c!==b)if(b===!!b)e.click();else if(e.value=b,e.value!==b)e.value=c;else for(const x of['input','change'])e.dispatchEvent(new Event(x,{bubbles:true}))})})</script>
+</body>
+</html>
